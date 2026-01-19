@@ -1,0 +1,22 @@
+[
+  {"question": "What is the company policy on remote work?", "expected_doc": "policy"},
+  {"question": "Summarize the main findings of the latest report.", "expected_doc": "report"},
+  {"question": "What safety requirements are mentioned?", "expected_doc": "policy"},
+  {"question": "Which section discusses the methodology?", "expected_doc": "paper"},
+  {"question": "What are the key recommendations?", "expected_doc": "report"},
+  {"question": "What is the document's stated purpose?", "expected_doc": "paper"},
+  {"question": "Which team is referenced in the report?", "expected_doc": "report"},
+  {"question": "What is the approval process described?", "expected_doc": "policy"},
+  {"question": "What limitations are acknowledged?", "expected_doc": "paper"},
+  {"question": "What are the compliance requirements?", "expected_doc": "policy"},
+  {"question": "List the assumptions used in the analysis.", "expected_doc": "paper"},
+  {"question": "What is the executive summary about?", "expected_doc": "report"},
+  {"question": "What data sources were used?", "expected_doc": "paper"},
+  {"question": "What are the escalation steps?", "expected_doc": "policy"},
+  {"question": "What is the conclusion?", "expected_doc": "paper"},
+  {"question": "Which risks are identified?", "expected_doc": "report"},
+  {"question": "What is the retention period for records?", "expected_doc": "policy"},
+  {"question": "Which experiments were performed?", "expected_doc": "paper"},
+  {"question": "What is the rollout timeline?", "expected_doc": "report"},
+  {"question": "What training is required?", "expected_doc": "policy"}
+]

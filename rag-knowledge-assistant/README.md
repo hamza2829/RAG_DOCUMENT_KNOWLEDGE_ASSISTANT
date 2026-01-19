@@ -1,60 +1,133 @@
 # RAG Enterprise Document Assistant
 
-Local, free, end-to-end Retrieval-Augmented Generation (RAG) system:
+End-to-end Retrieval-Augmented Generation (RAG) system:
 - **Backend**: FastAPI + Uvicorn
 - **Vector DB**: PostgreSQL + **pgvector**
 - **Embeddings**: SentenceTransformers (`all-MiniLM-L6-v2`, dim=384)
-- **LLM**: Ollama (local), default `llama3.1:8b`
+- **LLM**: either **Ollama (local)** or a hosted **OpenAI-compatible API** (Groq, xAI, etc.)
 - **UI**: Streamlit
 
 ## Architecture (high level)
 1. Upload PDF/DOCX with metadata (`group_name`, `doc_type`).
-2. Backend extracts text, chunks it (~800 words, 150 overlap).
-3. Backend embeds chunks with SentenceTransformers.
-4. Stores documents + chunks + embeddings in Postgres (pgvector).
-5. Chat: embed question → vector search (Top-K) → strict prompt → Ollama generate.
-6. Response includes **sources** (file + chunk index + metadata + similarity score).
+2. Backend extracts text, chunks it, embeds chunks.
+3. Stores documents + chunks + embeddings in Postgres (pgvector).
+4. Chat: embed question → vector search (Top-K) → strict prompt → LLM generate.
+5. Response includes **sources** (file + chunk index + metadata + similarity score).
 
-## One-command run
+The prompt instructs the LLM:
+- Answer **only** using retrieved context.
+- If missing, respond exactly: `Not found in documents.`
+
+## Quickstart (Windows, no Docker)
+
+### Prerequisites
+- Python 3.11 (recommended)
+- PostgreSQL 17
+- pgvector installed for your Postgres server (see below)
+- One of:
+  - Ollama Desktop (local, free)
+  - A hosted OpenAI-compatible API key (Groq/xAI/etc.)
+
 ### 1) Create `.env`
-Copy and edit:
-- `.env.example` → `.env`
+From repo root, copy:
+- `.env.local.example` → `.env`
 
-### 2) Start everything
+Important:
+- Keep your API keys in `.env` locally.
+- Do not paste keys into issues/chat.
+
+### 2) Run
 From repo root:
-```bash
-docker compose up --build
-```
-
-Services:
-- UI: http://localhost:8501
-- API: http://localhost:8000/docs
-- Ollama: http://localhost:11434
-- Postgres: localhost:5432
-
-## Important: pull an Ollama model (first time)
-The Ollama container starts empty. Pull a model once:
-```bash
-docker compose exec ollama ollama pull llama3.1:8b
-# or
-docker compose exec ollama ollama pull mistral:7b
-```
-2) Run the helper script:
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\run_local.ps1
 ```
 
-If you see an error like `must be owner of table documents`, fix table ownership (tables may have been created under the `postgres` role) and re-run:
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\fix_db_ownership.ps1
-.\backend\.venv\Scripts\python.exe .\backend\db\init_db.py
-powershell -ExecutionPolicy Bypass -File .\scripts\run_local.ps1
+It will:
+- Create venvs (`backend/.venv`, `ui/.venv`)
+- Install dependencies
+- Apply DB schema (`backend/db/schema.sql` via `backend/db/init_db.py`)
+- Start:
+  - Backend: http://127.0.0.1:8000/docs
+  - UI: http://127.0.0.1:8501
+
+If `LLM_PROVIDER=openai_compatible`, the script also prints the active `OPENAI_BASE_URL` and `OPENAI_MODEL` so you can confirm which provider you’re calling.
+
+## LLM configuration
+
+### Option A: Ollama (local)
+In `.env`:
+```dotenv
+LLM_PROVIDER=ollama
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=llama3.1:8b
 ```
 
-### Installing pgvector on Windows (PostgreSQL 17)
-If `CREATE EXTENSION vector;` fails with “extension is not available”, pgvector is not installed in your Postgres server.
+Then (first time):
+```powershell
+ollama pull llama3.1:8b
+```
 
-The official pgvector Windows install method is to **build it with Visual Studio Build Tools** (C++), then `nmake install` into your Postgres folder.
+### Option B: Groq / OpenAI-compatible hosted API
+In `.env`:
+```dotenv
+LLM_PROVIDER=openai_compatible
+OPENAI_BASE_URL=https://api.groq.com/openai/v1
+OPENAI_API_KEY=YOUR_KEY
+OPENAI_MODEL=llama-3.1-8b-instant
+```
+
+If you’re unsure about the model name, check the provider’s models list (Groq):
+- https://api.groq.com/openai/v1/models
+
+### Option C: xAI (OpenAI-compatible)
+In `.env`:
+```dotenv
+LLM_PROVIDER=openai_compatible
+OPENAI_BASE_URL=https://api.x.ai/v1
+OPENAI_API_KEY=YOUR_KEY
+OPENAI_MODEL=grok-3-mini
+```
+
+## How to verify it’s answering properly
+
+### 1) Sanity checks
+- Backend: http://127.0.0.1:8000/health
+- Documents: http://127.0.0.1:8000/documents
+
+### 2) Grounding check (recommended)
+Ask a question whose answer is definitely present in one document.
+Then confirm:
+- The UI shows sources (right file + chunk index)
+- The answer matches those sources
+
+### 3) Hallucination check
+Ask something you know is not in your docs.
+Correct behavior: `Not found in documents.`
+
+## API endpoints
+- `POST /upload` (multipart form)
+  - fields: `file`, `group_name`, `doc_type`
+  - returns: `{ document_id, chunks_created }`
+- `POST /chat`
+  - body: `{ question, top_k?, filters? }`
+  - returns: `{ answer, sources: [...] }`
+- `GET /documents`
+- `GET /health`
+
+## Evaluation (retrieval-only)
+Runs retrieval only and prints Top-1 and Top-5 accuracy.
+
+```powershell
+cd .\evaluation
+..\backend\.venv\Scripts\python.exe .\run_eval.py
+```
+
+If your accuracy is low, common causes are:
+- Your `evaluation/questions.json` doesn’t match your uploaded documents
+- The `doc_type` labels you used during upload differ from `expected_doc`
+
+## Installing pgvector on Windows (PostgreSQL 17)
+If `CREATE EXTENSION vector;` fails with “extension is not available”, pgvector isn’t installed in your Postgres server.
 
 This repo includes a helper script:
 ```powershell
@@ -71,70 +144,20 @@ Then run (in your `ragdb` database):
 CREATE EXTENSION vector;
 ```
 
-Note: DBeaver (even Enterprise) is just a DB client; it can run SQL, but it can’t install server-side extensions by itself.
+## Troubleshooting
+- `must be owner of table documents`:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\scripts\fix_db_ownership.ps1
+  powershell -ExecutionPolicy Bypass -File .\scripts\run_local.ps1
+  ```
+- Slow first response: the first call can be slow while the model warms up.
+- If you see provider/key errors, confirm `.env` has the correct `OPENAI_BASE_URL` for the key you’re using.
 
-### Run
-1) Copy local env template:
-  - `.env.local.example` → `.env`
-2) Run the helper script:
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\run_local.ps1
-
-If you see an error like `must be owner of table documents`, fix table ownership (tables may have been created under the `postgres` role) and re-run:
-
-powershell -ExecutionPolicy Bypass -File .\scripts\fix_db_ownership.ps1
-
-Then:
-
-.backend\.venv\Scripts\python.exe .\backend\db\init_db.py
-powershell -ExecutionPolicy Bypass -File .\scripts\run_local.ps1
-```
-
-This will:
-- Create Python venvs for backend and UI
-- Install dependencies
-- Apply the DB schema from `backend/db/schema.sql`
-- Start FastAPI on `http://localhost:8000`
-- Start Streamlit on `http://localhost:8501`
-
-## How to upload + query
-1. Open the Streamlit UI (8501).
-2. Upload a PDF/DOCX and set:
-   - `group_name` (e.g. `Laser Tech Team`)
-   - `doc_type` (e.g. `policy`, `report`, `paper`)
-3. Use the Chat box to ask questions.
-4. See answer + retrieved sources.
-
-## API endpoints
-- `POST /upload` (multipart form)
-  - fields: `file`, `group_name`, `doc_type`
-  - returns: `{ document_id, chunks_created }`
-- `POST /chat`
-  - body: `{ question, top_k?, filters? }`
-  - returns: `{ answer, sources: [...] }`
-- `GET /documents`
-
-## Evaluation (retrieval-only)
-This runs **retrieval only** and prints Top-1 and Top-5 accuracy.
-
-### Option A: run locally (recommended)
-Create a local venv and install deps:
+## Docker (optional)
+If you want a Docker-based run:
+1) Copy `.env.example` → `.env`
+2) Run:
 ```bash
-pip install -r backend/requirements.txt
-```
-Run:
-```bash
-python evaluation/run_eval.py
+docker compose up --build
 ```
 
-### Option B: run with docker (advanced)
-You can run it from your host python using the Postgres port mapping.
-
-## Screenshots (placeholders)
-- Upload UI: (add screenshot)
-- Chat UI with citations: (add screenshot)
-
-## Notes / Troubleshooting
-- If `Ollama is not reachable yet`, wait ~10–30s and retry.
-- If retrieval is slow, consider increasing RAM or using a smaller model.
-- pgvector IVFFLAT index quality improves after the DB has data and `ANALYZE` runs.

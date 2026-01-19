@@ -1,1 +1,4 @@
 .venv/
+
+# Local environment variables (may contain API keys)
+.env
